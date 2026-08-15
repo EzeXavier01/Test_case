@@ -1,0 +1,61 @@
+name: CI/CD Demo
+
+# WHEN does this run? Every time code is pushed to main, or a pull request targets main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test-deploy:
+    runs-on: ubuntu-latest   # GitHub gives us a brand-new, clean Ubuntu machine for this run
+    steps:
+
+      # STAGE 0: Get the code onto the runner (nothing exists on this machine yet)
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # STAGE A: Install dependencies — exactly the "pip install -r requirements.txt" we ran locally
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # STAGE B: Lint — exactly the "ruff check ." we ran locally
+      - name: Lint
+        run: ruff check .
+
+      # STAGE C: Test — exactly the "pytest test_app.py -v" we ran locally.
+      # If this step's exit code is non-zero, GitHub Actions stops here automatically —
+      # every step below this line simply never runs. That's the whole safety mechanism.
+      - name: Run tests
+        run: pytest test_app.py -v
+
+      # STAGE D: Build — exactly the "python -m build --wheel" we ran locally
+      - name: Build package
+        run: |
+          pip install build
+          python -m build --wheel
+
+      # STAGE E: "Deploy" — in this demo we just confirm the built artifact installs
+      # and serves a real request, the same way we did locally. A real production
+      # pipeline would instead push this artifact somewhere (a server, a package
+      # registry, a container registry) — see the commented block below.
+      - name: Deploy check — install the built artifact and smoke-test it
+        run: |
+          pip install dist/*.whl
+          uvicorn app:app --host 127.0.0.1 --port 8000 &
+          sleep 3
+          curl -f http://127.0.0.1:8000/health
+
+      # --- A REAL deploy step would look something like this instead ---
+      # - name: Deploy to production
+      #   run: |
+      #     scp dist/*.whl user@your-server:/app/
+      #     ssh user@your-server "pip install /app/*.whl && systemctl restart interest-api"
+      #   env:
+      #     SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
